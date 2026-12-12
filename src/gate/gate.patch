@@ -1,0 +1,77 @@
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c
+index c2511a5a1..72d121b1f 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c
+@@ -51,6 +51,8 @@
+ #define P2P_OUI			"\x50\x6F\x9A"	/* P2P OUI */
+ #define P2P_OUI_LEN		3		/* P2P OUI length */
+ 
++#define ESPNOW_OUI		"\x18\xFE\x34"	/* Espressif OUI */
++
+ /* Action Frame Constants */
+ #define DOT11_ACTION_HDR_LEN	2	/* action frame category + action */
+ #define DOT11_ACTION_CAT_OFF	0	/* category offset */
+@@ -295,6 +297,33 @@ static bool brcmf_p2p_is_gas_action(void *frame, u32 frame_len)
+ 	return false;
+ }
+ 
++/**
++ * brcmf_p2p_is_espnow_action() - true if ESP-NOW action type frame.
++ *
++ * @frame: action frame data.
++ * @frame_len: length of action frame data.
++ *
++ * ESP-NOW frames are vendor specific action frames
++ * (category 0x7f) carrying the Espressif OUI.
++ */
++static bool brcmf_p2p_is_espnow_action(void *frame, u32 frame_len)
++{
++	struct brcmf_p2p_action_frame *act_frm;
++
++	if (frame == NULL)
++		return false;
++
++	act_frm = (struct brcmf_p2p_action_frame *)frame;
++	if (frame_len < sizeof(act_frm->category) + P2P_OUI_LEN)
++		return false;
++
++	if (act_frm->category == P2P_AF_CATEGORY &&
++	    memcmp(act_frm->oui, ESPNOW_OUI, P2P_OUI_LEN) == 0)
++		return true;
++
++	return false;
++}
++
+ /**
+  * brcmf_p2p_print_actframe() - debug print routine.
+  *
+@@ -1786,6 +1815,10 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
+ 					   action_frame_len)) {
+ 		/* do not configure anything. it will be */
+ 		/* sent with a default configuration     */
++	} else if (brcmf_p2p_is_espnow_action(action_frame->data,
++					     action_frame_len)) {
++		/* ESP-NOW frame: do not configure anything. */
++		/* it will be sent with a default configuration */
+ 	} else {
+ 		bphy_err(drvr, "Unknown Frame: category 0x%x, action 0x%x\n",
+ 			 category, action);
+diff --git a/net/wireless/mlme.c b/net/wireless/mlme.c
+index a304c0e87..eed90f81b 100644
+--- a/net/wireless/mlme.c
++++ b/net/wireless/mlme.c
+@@ -978,9 +978,12 @@ int cfg80211_mlme_mgmt_tx(struct cfg80211_registered_device *rdev,
+ 			break;
+ 		case NL80211_IFTYPE_P2P_DEVICE:
+ 			/*
+-			 * fall through, P2P device only supports
+-			 * public action frames
++			 * Allow non-public action frames from the P2P
++			 * device as well (e.g. vendor specific frames
++			 * such as ESP-NOW); the driver decides which
++			 * ones it can actually send.
+ 			 */
++			break;
+ 		case NL80211_IFTYPE_NAN:
+ 		default:
+ 			err = -EOPNOTSUPP;
