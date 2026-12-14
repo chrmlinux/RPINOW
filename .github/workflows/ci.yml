@@ -10,3 +10,4 @@ jobs:
           python-version: '3.x'
       - run: python3 -m py_compile src/rpiNow.py examples/rpiNowNode.py
       - run: python3 src/rpiNow.py --selftest
+      - run: python3 -m unittest discover -s tests
