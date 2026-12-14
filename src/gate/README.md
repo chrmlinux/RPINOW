@@ -13,7 +13,9 @@ ESP-NOW フレーム（カテゴリ 127、OUI 18:FE:34）は
    拒否します。
 2. brcmfmac の `brcmf_p2p_send_action_frame` の分類は、
    P2P（OUI 50:6F:9A）と GAS 以外を「Unknown Frame」
-   として弾きます。
+   として弾きます。あわせて ESP-NOW フレーム送信時の
+   ドライバ再送上限を 1 回（`max_retry = 1`）に抑え、
+   `NO_ACK` / ブロードキャスト時の 5 重重複送信を防ぎます。
 
 受信側にゲートはありません。ユーザ空間が
 `NL80211_CMD_REGISTER_FRAME` で登録すれば、
