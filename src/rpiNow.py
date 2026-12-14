@@ -31,6 +31,7 @@ Self-test (no hardware, no root):
 
 
 import argparse
+import errno
 import os
 import select
 import socket
@@ -382,6 +383,7 @@ class rpiNow:
         self._seq = 0
         self._next_roc = 0.0
         self._created = False
+        self._started_by_us = False
         g = Genl()
         self._g = g
         fam, grps = resolveFamily(g, "nl80211")
@@ -441,12 +443,15 @@ class rpiNow:
                 fam, CMD_START_P2P_DEVICE,
                 attr_u64(ATTR_WDEV, cwdev),
                 expect_response=False)
-            if err:
+            if err and err != -errno.EBUSY:
                 self._diag("START_P2P_DEVICE wdev 0x%x "
                            "failed: %d" % (cwdev, err))
                 last_err = err
                 continue
             self._wdev, self.mac, self.name = cwdev, cmac, cname
+            self._started_by_us = (err == 0)
+            if err == -errno.EBUSY:
+                self._diag("reusing active P2P device %s" % cname)
             break
         if self._wdev is None:
             raise RuntimeError(
@@ -505,8 +510,9 @@ class rpiNow:
         return out
 
     def close(self):
-        self._g.send(self._fam, CMD_STOP_P2P_DEVICE,
-                     attr_u64(ATTR_WDEV, self._wdev))
+        if self._started_by_us:
+            self._g.send(self._fam, CMD_STOP_P2P_DEVICE,
+                         attr_u64(ATTR_WDEV, self._wdev))
         if self._created:
             self._g.send(self._fam, CMD_DEL_INTERFACE,
                          attr_u64(ATTR_WDEV, self._wdev))
