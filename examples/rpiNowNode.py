@@ -26,13 +26,16 @@ def main():
     ap.add_argument("--interval", type=float, default=5.0)
     ap.add_argument("--espnow-version", type=int, default=2,
                     choices=[1, 2])
+    ap.add_argument("--scan-kick", action="store_true",
+                    help="run one-shot full-band scan before P2P start")
     args = ap.parse_args()
     if os.geteuid() != 0:
         print("run with sudo", file=sys.stderr)
         return 1
     with rpiNow(iface=args.iface,
                 version=args.espnow_version,
-                verbose=True) as node:
+                verbose=True,
+                scan_kick=args.scan_kick) as node:
         print("using P2P device %s, MAC %s"
               % (node.name, dispMac(node.mac, "Pi", True)))
         counter = 0
