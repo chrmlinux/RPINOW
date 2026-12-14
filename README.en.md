@@ -110,4 +110,4 @@ commands. Not large data. It does have romance.
 | Raspberry Pi 4 | △ |
 | Raspberry Pi 5 | △ |
 
-We are very sorry to ask this of our users, but we would like you to become a "human pillar" (test subject) and verify RPINOW. Raspberry Pi 4/5 have not been verified on hardware.
+We are very sorry to ask this of our users, but we would like you to become guinea pigs and verify RPINOW. Raspberry Pi 4/5 have not been verified on hardware.
