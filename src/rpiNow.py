@@ -31,6 +31,7 @@ Self-test (no hardware, no root):
 
 
 import argparse
+import errno
 import os
 import select
 import socket
@@ -178,6 +179,9 @@ CTRL_ATTR_MCAST_GRP_ID = 2
 CMD_GET_INTERFACE = 5
 CMD_NEW_INTERFACE = 7
 CMD_DEL_INTERFACE = 8
+CMD_TRIGGER_SCAN = 33
+CMD_NEW_SCAN_RESULTS = 34
+CMD_SCAN_ABORTED = 35
 CMD_REMAIN_ON_CHANNEL = 55
 CMD_CANCEL_REMAIN_ON_CHANNEL = 56
 # the ready event is reported as CMD_REMAIN_ON_CHANNEL itself
@@ -195,6 +199,7 @@ ATTR_IFNAME = 4
 ATTR_IFTYPE = 5
 ATTR_MAC = 6
 ATTR_WIPHY_FREQ = 38
+ATTR_SCAN_SSIDS = 45
 ATTR_FRAME = 51
 ATTR_DURATION = 87
 ATTR_COOKIE = 88
@@ -376,8 +381,11 @@ class rpiNow:
     device (unicast) arrive.
     """
 
-    def __init__(self, iface="wlan0", version=2, verbose=False):
+    def __init__(self, iface="wlan0", version=2, verbose=False,
+                 scan_kick=False):
+        self.iface = iface
         self.version = version
+        self.scan_kicked = False
         self.verbose = verbose
         self._seq = 0
         self._next_roc = 0.0
@@ -396,6 +404,7 @@ class rpiNow:
                 self._diag("group %d join failed: %s" % (grp, e))
         with open("/sys/class/net/%s/ifindex" % iface) as f:
             ifindex = int(f.read().strip())
+        self._ifindex = ifindex
         err, attrs, _ = g.request(
             fam, CMD_GET_INTERFACE,
             attr_u32(ATTR_IFINDEX, ifindex))
@@ -403,6 +412,8 @@ class rpiNow:
             raise RuntimeError(
                 "GET_INTERFACE %s failed: %d" % (iface, err))
         wiphy = struct.unpack("<I", attrs[ATTR_WIPHY][0])[0]
+        if scan_kick:
+            self.scan_kick()
         # Prefer the P2P-Device wdev the driver itself created;
         # only create our own when none exists.
         candidates = []
@@ -462,6 +473,54 @@ class rpiNow:
         if err:
             raise RuntimeError("REGISTER_FRAME failed: %d" % err)
         self._diag("ESP-NOW node on %s, v%d" % (self.name, version))
+
+
+    def scan_kick(self, timeout=8.0, retries=3, retry_delay=1.0):
+        """Run a one-shot full-band nl80211 scan on self.iface.
+        Unlocks BCM43430/2 ACTION_FRAME_RX alongside STA without disconnecting.
+        """
+        t0 = time.monotonic()
+        attrs = (attr_u32(ATTR_IFINDEX, self._ifindex)
+                 + attr(ATTR_SCAN_SSIDS, attr(0, b"")))
+        early = []
+        for attempt in range(retries + 1):
+            err, _, ev = self._g.request(
+                self._fam, CMD_TRIGGER_SCAN, attrs,
+                timeout=2.0, expect_response=False)
+            if ev:
+                early.extend((0, 0, c, a, 0) for (_, c, a) in ev)
+            if err == 0:
+                break
+            if err == -errno.EBUSY and attempt < retries:
+                time.sleep(retry_delay)
+                continue
+            self._diag("TRIGGER_SCAN on %s failed: %d" % (self.iface, err))
+            return False
+        deadline = time.monotonic() + float(timeout)
+        while True:
+            if early:
+                msgs, early = early, []
+            else:
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    self._diag("scan kick timed out on %s" % self.iface)
+                    return False
+                msgs = self._g.recv_all(min(0.5, rem))
+            for (_, _, cmd, mattrs, _) in msgs:
+                if cmd not in (CMD_NEW_SCAN_RESULTS, CMD_SCAN_ABORTED):
+                    continue
+                if (ATTR_IFINDEX in mattrs
+                        and len(mattrs[ATTR_IFINDEX][0]) >= 4):
+                    ev_if = struct.unpack("<I", mattrs[ATTR_IFINDEX][0][:4])[0]
+                    if ev_if != self._ifindex:
+                        continue
+                if cmd == CMD_NEW_SCAN_RESULTS:
+                    self.scan_kicked = True
+                    self._diag("scan kick done on %s (%.2fs)"
+                               % (self.iface, time.monotonic() - t0))
+                    return True
+                self._diag("scan kick aborted on %s" % self.iface)
+                return False
 
     def _diag(self, msg):
         if self.verbose:
@@ -583,6 +642,26 @@ def selftest():
     check("v1 too long rejected",
           _raises(lambda: buildActionFrame(
               src, BROADCAST, b"x" * 251, version=1)))
+    class _FakeScanGenl:
+        def __init__(self, errs):
+            self.errs = list(errs)
+            self.reqs = []
+        def request(self, fam, cmd, attrs=b"", timeout=2.0, expect_response=False):
+            self.reqs.append((cmd, parse_attrs(attrs)))
+            return (self.errs.pop(0), {}, [])
+        def recv_all(self, timeout=0.5):
+            return [(0, 0, CMD_NEW_SCAN_RESULTS,
+                     parse_attrs(attr_u32(ATTR_IFINDEX, 4)), 0)]
+
+    n = object.__new__(rpiNow)
+    n.iface, n.verbose, n._fam, n._ifindex = "wlan0", False, 20, 4
+    n.scan_kicked = False
+    n._g = _FakeScanGenl([-errno.EBUSY, 0])
+    ok_kick = n.scan_kick(timeout=1.0, retries=2, retry_delay=0.0)
+    check("scan_kick retries -EBUSY and completes",
+          ok_kick and n.scan_kicked and len(n._g.reqs) == 2
+          and n._g.reqs[0][0] == CMD_TRIGGER_SCAN
+          and ATTR_SCAN_SSIDS in n._g.reqs[0][1])
     print("selftest: %d/%d passed" % (ok, total))
     return 0 if ok == total else 1
 
