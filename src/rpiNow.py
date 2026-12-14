@@ -389,6 +389,7 @@ class rpiNow:
         self.verbose = verbose
         self._seq = 0
         self._next_roc = 0.0
+        self._roc_cookie = None
         self._created = False
         self._started_by_us = False
         g = Genl()
@@ -545,6 +546,7 @@ class rpiNow:
     def poll(self, timeout=0.3):
         """Wait up to timeout seconds; return [(src, payload)]."""
         now = time.monotonic()
+        pending = []
         if now >= self._next_roc:
             err, rattrs, ev = self._g.request(
                 self._fam, CMD_REMAIN_ON_CHANNEL,
@@ -554,11 +556,30 @@ class rpiNow:
                 timeout=2.0)
             if err:
                 self._diag("REMAIN_ON_CHANNEL error: %d" % err)
-            self._next_roc = now + 4.4
+                self._next_roc = time.monotonic() + 0.2
+                self._roc_cookie = None
+            else:
+                # brcmfmac can report success without extending a live
+                # listen. Renew on expiry, with a fallback for lost events.
+                self._roc_cookie = rattrs.get(ATTR_COOKIE, [None])[0]
+                self._next_roc = time.monotonic() + 4.6
+            pending.extend(ev)
         out = []
-        for (mtype, mseq, cmd, mattrs, err) in \
-                self._g.recv_all(timeout):
-            if mtype == NLMSG_ERROR or cmd != CMD_FRAME:
+        wait = min(timeout, max(0.0, self._next_roc - time.monotonic()))
+        if not pending:
+            pending.extend((kind, cmd, attrs) for kind, _, cmd, attrs, _
+                           in self._g.recv_all(wait))
+        for mtype, cmd, mattrs in pending:
+            if mtype != self._fam:
+                continue
+            if cmd == CMD_CANCEL_REMAIN_ON_CHANNEL:
+                if (self._roc_cookie is not None and
+                        self._roc_cookie in mattrs.get(ATTR_COOKIE, []) and
+                        struct.pack("<Q", self._wdev) in mattrs.get(ATTR_WDEV, [])):
+                    self._next_roc = 0.0
+                    self._roc_cookie = None
+                continue
+            if cmd != CMD_FRAME:
                 continue
             if ATTR_FRAME not in mattrs:
                 continue  # TX cookie reply, not a received frame
