@@ -96,8 +96,18 @@ sensor/actuator nodes with no access point and no IP network.
 For robotics work such as ROS, it suits small telemetry and
 commands. Not large data. It does have romance.
 
-## A request
+## Supported devices
 
-On publishing this, I am very sorry to ask, but please
-become a "human pillar" (test subject) and verify RPINOW.
-Pi 3/4/5 are not yet confirmed on real hardware.
+◎: Verified on hardware
+△: Verified in theory
+
+| Device | Status |
+|---|---|
+| Raspberry Pi Zero W/WH | ◎ |
+| Raspberry Pi 3A+ | ◎ |
+| Raspberry Pi Zero 2 W | ◎ |
+| Intel Wi-Fi 9560 | ◎ |
+| Raspberry Pi 4 | △ |
+| Raspberry Pi 5 | △ |
+
+We are very sorry to ask this of our users, but we would like you to become a "human pillar" (test subject) and verify RPINOW. Raspberry Pi 4/5 have not been verified on hardware.
