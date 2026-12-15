@@ -418,18 +418,8 @@ class rpiNow:
             self.scan_kick()
         # Prefer the P2P-Device wdev the driver itself created;
         # only create our own when none exists.
-        candidates = []
-        for (dcmd, dattrs) in g.dump(fam, CMD_GET_INTERFACE):
-            if ATTR_IFTYPE not in dattrs or ATTR_WDEV not in dattrs:
-                continue
-            itype = struct.unpack("<I", dattrs[ATTR_IFTYPE][0])[0]
-            iname = dattrs.get(ATTR_IFNAME, [b""])[0].rstrip(
-                b"\0").decode("utf-8", "replace")
-            self._diag("interface %s type %d" % (iname, itype))
-            if itype == IFTYPE_P2P_DEVICE:
-                candidates.append(
-                    (struct.unpack("<Q", dattrs[ATTR_WDEV][0])[0],
-                     dattrs[ATTR_MAC][0], iname))
+        candidates = self._collect_p2p_candidates(
+            g.dump(fam, CMD_GET_INTERFACE), wiphy)
         if not candidates:
             p2p_name = "p2p-stock0"
             err, attrs, _ = g.request(
@@ -479,6 +469,28 @@ class rpiNow:
             raise RuntimeError("REGISTER_FRAME failed: %d" % err)
         self._diag("ESP-NOW node on %s, v%d" % (self.name, version))
 
+
+
+    def _collect_p2p_candidates(self, dump_rows, wiphy=None):
+        candidates = []
+        for (_dcmd, dattrs) in dump_rows:
+            if ATTR_IFTYPE not in dattrs or ATTR_WDEV not in dattrs:
+                continue
+            if (wiphy is not None and ATTR_WIPHY in dattrs
+                    and struct.unpack("<I", dattrs[ATTR_WIPHY][0])[0] != wiphy):
+                continue
+            wdev_id = struct.unpack("<Q", dattrs[ATTR_WDEV][0])[0]
+            itype = struct.unpack("<I", dattrs[ATTR_IFTYPE][0])[0]
+            iname = dattrs.get(ATTR_IFNAME, [b""])[0].rstrip(
+                b"\0").decode("utf-8", "replace")
+            if not iname:
+                iname = ("p2p-dev-%s" % self.iface
+                         if itype == IFTYPE_P2P_DEVICE
+                         else "wdev-0x%x" % wdev_id)
+            self._diag("interface %s type %d" % (iname, itype))
+            if itype == IFTYPE_P2P_DEVICE:
+                candidates.append((wdev_id, dattrs[ATTR_MAC][0], iname))
+        return candidates
 
     def scan_kick(self, timeout=8.0, retries=3, retry_delay=1.0):
         """Run a one-shot full-band nl80211 scan on self.iface.
