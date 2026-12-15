@@ -1,5 +1,5 @@
 diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c
-index c2511a5a1..576046858 100644
+index c2511a5a1..7a4f6b582 100644
 --- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c
 +++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c
 @@ -51,6 +51,8 @@
@@ -104,7 +104,8 @@ index c2511a5a1..576046858 100644
 -	       (!ack) && (tx_retry < P2P_AF_TX_MAX_RETRY) &&
 +	       (!ack) && (tx_retry < max_retry) &&
  		!dwell_overflow) {
- 		if (af_params->channel)
+-		if (af_params->channel)
++		if (af_params->channel && (!espnow || tx_retry))
  			msleep(P2P_AF_RETRY_DELAY_TIME);
 @@ -1865,6 +1918,8 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
  
