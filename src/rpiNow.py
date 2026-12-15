@@ -458,10 +458,12 @@ class rpiNow:
             raise RuntimeError(
                 "START_P2P_DEVICE failed: %d" % last_err)
         # register for ESP-NOW frames (vendor action, Espressif OUI)
-        self._register_frame()
+        try:
+            self._register_frame()
+        except BaseException:
+            self.close()
+            raise
         self._diag("ESP-NOW node on %s, v%d" % (self.name, version))
-
-
 
     def _collect_p2p_candidates(self, dump_rows, wiphy=None):
         candidates = []
@@ -483,6 +485,7 @@ class rpiNow:
             if itype == IFTYPE_P2P_DEVICE:
                 candidates.append((wdev_id, dattrs[ATTR_MAC][0], iname))
         return candidates
+
     def _register_frame(self, max_retries=5, retry_delay=0.1):
         attrs = (attr_u64(ATTR_WDEV, self._wdev)
                  + attr_u16(ATTR_FRAME_TYPE, ACTION_FRAME_TYPE)
@@ -493,12 +496,10 @@ class rpiNow:
                 self._fam, CMD_REGISTER_FRAME, attrs, expect_response=False)
             if err == 0:
                 return
-            if err != -errno.EALREADY:
-                raise RuntimeError("REGISTER_FRAME failed: %d" % err)
-            if attempt < max_retries:
+            if err == -errno.EALREADY and attempt < max_retries:
                 time.sleep(retry_delay)
-        self._diag("REGISTER_FRAME on %s returned -EALREADY; "
-                   "reusing existing registration" % self.name)
+                continue
+            raise RuntimeError("REGISTER_FRAME failed: %d" % err)
 
     def scan_kick(self, timeout=8.0, retries=3, retry_delay=1.0):
         """Run a one-shot full-band nl80211 scan on self.iface.
@@ -609,12 +610,18 @@ class rpiNow:
         return out
 
     def close(self):
-        if self._started_by_us:
-            self._g.send(self._fam, CMD_STOP_P2P_DEVICE,
-                         attr_u64(ATTR_WDEV, self._wdev))
-        if self._created:
-            self._g.send(self._fam, CMD_DEL_INTERFACE,
-                         attr_u64(ATTR_WDEV, self._wdev))
+        if self._g is None:
+            return
+        try:
+            if self._started_by_us and self._wdev is not None:
+                self._g.send(self._fam, CMD_STOP_P2P_DEVICE,
+                             attr_u64(ATTR_WDEV, self._wdev))
+            if self._created and self._wdev is not None:
+                self._g.send(self._fam, CMD_DEL_INTERFACE,
+                             attr_u64(ATTR_WDEV, self._wdev))
+        finally:
+            self._g.sock.close()
+            self._g = None
 
     def __enter__(self):
         return self
