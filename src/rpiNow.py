@@ -468,17 +468,27 @@ class rpiNow:
             raise RuntimeError(
                 "START_P2P_DEVICE failed: %d" % last_err)
         # register for ESP-NOW frames (vendor action, Espressif OUI)
-        err, _, _ = g.request(
-            fam, CMD_REGISTER_FRAME,
-            attr_u64(ATTR_WDEV, self._wdev)
-            + attr_u16(ATTR_FRAME_TYPE, ACTION_FRAME_TYPE)
-            + attr(ATTR_FRAME_MATCH,
-                   bytes([CATEGORY_VENDOR_SPECIFIC]) + ESP_NOW_OUI),
-            expect_response=False)
-        if err:
-            raise RuntimeError("REGISTER_FRAME failed: %d" % err)
+        self._register_frame()
         self._diag("ESP-NOW node on %s, v%d" % (self.name, version))
 
+
+
+    def _register_frame(self, max_retries=5, retry_delay=0.1):
+        attrs = (attr_u64(ATTR_WDEV, self._wdev)
+                 + attr_u16(ATTR_FRAME_TYPE, ACTION_FRAME_TYPE)
+                 + attr(ATTR_FRAME_MATCH,
+                        bytes([CATEGORY_VENDOR_SPECIFIC]) + ESP_NOW_OUI))
+        for attempt in range(max_retries + 1):
+            err, _, _ = self._g.request(
+                self._fam, CMD_REGISTER_FRAME, attrs, expect_response=False)
+            if err == 0:
+                return
+            if err != -errno.EALREADY:
+                raise RuntimeError("REGISTER_FRAME failed: %d" % err)
+            if attempt < max_retries:
+                time.sleep(retry_delay)
+        self._diag("REGISTER_FRAME on %s returned -EALREADY; "
+                   "reusing existing registration" % self.name)
 
     def scan_kick(self, timeout=8.0, retries=3, retry_delay=1.0):
         """Run a one-shot full-band nl80211 scan on self.iface.
