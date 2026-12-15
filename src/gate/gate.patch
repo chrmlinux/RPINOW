@@ -1,5 +1,5 @@
 diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c
-index c2511a5a1..72d121b1f 100644
+index c2511a5a1..576046858 100644
 --- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c
 +++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c
 @@ -51,6 +51,8 @@
@@ -45,26 +45,60 @@ index c2511a5a1..72d121b1f 100644
  /**
   * brcmf_p2p_print_actframe() - debug print routine.
   *
-@@ -1748,6 +1777,7 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
+@@ -1516,6 +1545,12 @@ int brcmf_p2p_notify_action_tx_complete(struct brcmf_if *ifp,
+ 				complete(&p2p->send_af_done);
+ 		} else {
+ 			set_bit(BRCMF_P2P_STATUS_ACTION_TX_NOACK, &p2p->status);
++			/* A broadcast can complete without a link ACK. */
++			if (e->status == BRCMF_E_STATUS_NO_ACK &&
++			    test_bit(BRCMF_P2P_STATUS_NOW_GROUP, &p2p->status)) {
++				complete(&p2p->send_af_done);
++				return 0;
++			}
+ 			/* If there is no ack, we don't need to wait for
+ 			 * WLC_E_ACTION_FRAME_OFFCHAN_COMPLETE event
+ 			 */
+@@ -1724,6 +1759,9 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
  	u8 category;
  	u8 action;
  	s32 tx_retry;
 +	s32 max_retry = P2P_AF_TX_MAX_RETRY;
++	bool espnow = false;
++	bool now_group = false;
  	s32 extra_listen_time;
  	uint delta_ms;
  	unsigned long dwell_jiffies = 0;
-@@ -1786,6 +1816,10 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
+@@ -1786,6 +1824,19 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
  					   action_frame_len)) {
  		/* do not configure anything. it will be */
  		/* sent with a default configuration     */
 +	} else if (brcmf_p2p_is_espnow_action(action_frame->data,
 +					     action_frame_len)) {
++		const u8 *data = action_frame->data;
++
++		/* Restrict the timing changes to the ESP-NOW vendor element. */
++		espnow = action_frame_len >= 15 &&
++			 data[8] == WLAN_EID_VENDOR_SPECIFIC &&
++			 data[9] >= 5 && data[9] <= action_frame_len - 10 &&
++			 !memcmp(data + 10, ESPNOW_OUI, P2P_OUI_LEN) &&
++			 data[13] == 4;
++		now_group = espnow && is_broadcast_ether_addr(action_frame->da);
 +		/* ESP-NOW frame: send once (no 5x NO_ACK retry burst) */
 +		max_retry = 1;
  	} else {
  		bphy_err(drvr, "Unknown Frame: category 0x%x, action 0x%x\n",
  			 category, action);
-@@ -1877,6 +1911,6 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
+@@ -1816,6 +1867,8 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
+ 	}
+ 
+ 	p2p->af_sent_channel = 0;
++	if (now_group)
++		set_bit(BRCMF_P2P_STATUS_NOW_GROUP, &p2p->status);
+ 	set_bit(BRCMF_P2P_STATUS_SENDING_ACT_FRAME, &p2p->status);
+ 	/* validate channel and p2p ies */
+ 	if (config_af_params.search_channel &&
+@@ -1847,7 +1900,7 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
+ 
  	tx_retry = 0;
  	while (!p2p->block_gon_req_tx &&
 -	       (!ack) && (tx_retry < P2P_AF_TX_MAX_RETRY) &&
@@ -72,6 +106,29 @@ index c2511a5a1..72d121b1f 100644
  		!dwell_overflow) {
  		if (af_params->channel)
  			msleep(P2P_AF_RETRY_DELAY_TIME);
+@@ -1865,6 +1918,8 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
+ 
+ exit:
+ 	clear_bit(BRCMF_P2P_STATUS_SENDING_ACT_FRAME, &p2p->status);
++	if (now_group)
++		clear_bit(BRCMF_P2P_STATUS_NOW_GROUP, &p2p->status);
+ 
+ 	/* WAR: sometimes dongle does not keep the dwell time of 'actframe'.
+ 	 * if we coundn't get the next action response frame and dongle does
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.h b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.h
+index d3137ebd7..645ccbe69 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.h
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.h
+@@ -68,7 +68,8 @@ enum brcmf_p2p_status {
+ 	BRCMF_P2P_STATUS_SENDING_ACT_FRAME,
+ 	BRCMF_P2P_STATUS_WAITING_NEXT_AF_LISTEN,
+ 	BRCMF_P2P_STATUS_WAITING_NEXT_ACT_FRAME,
+-	BRCMF_P2P_STATUS_FINDING_COMMON_CHANNEL
++	BRCMF_P2P_STATUS_FINDING_COMMON_CHANNEL,
++	BRCMF_P2P_STATUS_NOW_GROUP
+ };
+ 
+ /**
 diff --git a/net/wireless/mlme.c b/net/wireless/mlme.c
 index a304c0e87..eed90f81b 100644
 --- a/net/wireless/mlme.c
