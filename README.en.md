@@ -99,7 +99,7 @@ commands. Not large data. It does have romance.
 ## Supported devices
 
 ◎: Verified on hardware
-△: Verified in theory
+△: Not verified on hardware
 
 | Device | Status |
 |---|---|
