@@ -2,7 +2,7 @@
 
 [日本語](COEXISTENCE.md)
 
-RPINOW operates over `nl80211` `P2P_DEVICE` (`p2p-dev-wlan0`) on stock Broadcom radio firmware. When `wpa_supplicant` has already started `p2p-dev-wlan0`, `CMD_START_P2P_DEVICE` returns `-EBUSY`; reusing the active `p2p-dev-wlan0` and skipping `CMD_STOP_P2P_DEVICE` on `close()` keeps Wi-Fi STA and SSH up alongside ESP-NOW.
+RPINOW uses an `nl80211` `P2P_DEVICE` (`p2p-dev-wlan0`) on stock Broadcom radio firmware. If another process such as `wpa_supplicant` already started the device, `CMD_START_P2P_DEVICE` can still return success. RPINOW also accepts `-EBUSY`. On close or failed frame registration, RPINOW releases its socket and only stops devices it created. A pre-existing device remains running even if RPINOW was the first to start it.
 
 ## Test Environment
 - **OS:** DietPi on both Pi 3A+ and Pi Zero 2 W (kernel `6.18.65+rpt-rpi-v8`). **Raspberry Pi OS is untested.**

@@ -2,7 +2,7 @@
 
 [English](COEXISTENCE.en.md)
 
-RPINOW は純正無線ファームウェアのまま、`nl80211` の `P2P_DEVICE`（`p2p-dev-wlan0`）経由で ESP-NOW を送受信します。`wpa_supplicant` が既に `p2p-dev-wlan0` を起動している場合、`CMD_START_P2P_DEVICE` は `-EBUSY` を返しますが、既存の `p2p-dev-wlan0` を再利用し、終了時に停止しないことで Wi-Fi STA（SSH）を維持したまま共存できます。
+RPINOW は純正無線ファームウェアのまま、`nl80211` の `P2P_DEVICE`（`p2p-dev-wlan0`）経由で ESP-NOW を送受信します。`wpa_supplicant` などが既にデバイスを起動していても、`CMD_START_P2P_DEVICE` が成功を返すことがあります。RPINOW は `-EBUSY` の場合もデバイスを再利用します。`close()` 時やフレーム登録失敗時にはソケットを閉じ、RPINOW 自身が作成したデバイスだけを停止します。既存のデバイスは、RPINOW が初めて起動した場合も起動したままにします。
 
 ## 検証環境
 - **OS:** DietPi（Pi 3A+・Pi Zero 2 W とも DietPi、カーネル `6.18.65+rpt-rpi-v8`）。**Raspberry Pi OS は未検証です。**
