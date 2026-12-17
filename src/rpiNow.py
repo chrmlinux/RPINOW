@@ -434,9 +434,7 @@ class rpiNow:
                 (struct.unpack("<Q", attrs[ATTR_WDEV][0])[0],
                  attrs[ATTR_MAC][0], p2p_name))
             self._created = True
-        # wpa_supplicant may already have started its own P2P
-        # device (START then fails with -EBUSY): try each
-        # candidate until one starts.
+        # A P2P device may already be running, e.g. under wpa_supplicant.
         self._wdev = None
         last_err = None
         for (cwdev, cmac, cname) in candidates:
@@ -450,7 +448,9 @@ class rpiNow:
                 last_err = err
                 continue
             self._wdev, self.mac, self.name = cwdev, cmac, cname
-            self._started_by_us = (err == 0)
+            # nl80211 also returns success for an already running device.
+            # Only STOP a device we created, even on registration failure.
+            self._started_by_us = self._created and err == 0
             if err == -errno.EBUSY:
                 self._diag("reusing active P2P device %s" % cname)
             break
