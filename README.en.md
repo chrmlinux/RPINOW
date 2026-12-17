@@ -2,6 +2,8 @@
 
 [日本語](README.md)
 
+Sister project: [UNQNOW](https://github.com/chrmlinux/UNQNOW) (ESP-NOW with only the Arduino UNO Q's built-in Wi-Fi)
+
 ESP-NOW transmit and receive between a Raspberry Pi Zero W's
 onboard Wi-Fi chip (BCM43438) and ESP32 nodes. No external
 dongle, no ESP32 bridge. The radio firmware stays stock.

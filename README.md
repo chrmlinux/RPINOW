@@ -2,6 +2,8 @@
 
 [English](README.en.md)
 
+姉妹プロジェクト: [UNQNOW](https://github.com/chrmlinux/UNQNOW)（Arduino UNO Q 内蔵 Wi-Fi だけで ESP-NOW）
+
 Raspberry Pi Zero W の内蔵 Wi-Fi チップ（BCM43438）だけで、
 ESP32 ノードと ESP-NOW の送受信を行うプロジェクトです。
 外付けドングルも、ESP32 のブリッジも使いません。
