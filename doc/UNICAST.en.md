@@ -62,8 +62,13 @@ receipt log.
    Repeat with a 300 ms pause after the first send to expose callbacks
    arriving after return. Check for a status for every call, including
    any call that exceeds one second.
-4. With live peers, suppress a first application reply and retry that
-   peer. Count actions, confirmations and duplicate requests separately.
+4. Broadcast a numbered command to four peers. Rotate which peer
+   withholds its reply to the broadcast. After 100 ms, send one
+   unicast retry to each peer still outstanding. Tag the retry and
+   keep the same command ID. The peer must reply to the retry even
+   if it missed the broadcast, and execute each command only once.
+   Count a group as complete if all four replies arrive within 200 ms
+   of the broadcast. Check each receiver's action log independently.
 
 On a Zero WH running kernel `6.18.65+rpt-rpi-v6` and firmware
 `7.45.96.s1`, the median send to the offline peer fell from 2,052 ms
@@ -75,9 +80,8 @@ The new gate saw that sequence five times without stalling. All 660
 replies arrived on each build. Off-channel cleanup can
 still take about 200 ms. Test other radios and firmware independently.
 
-In a separate four-peer trial, one peer deliberately suppressed its
-first reply to each command. All 1,920 actions per build executed once.
-The Pi confirmed all four peers by 200 ms for 462/480 commands on the
-original gate and 459/480 on the new one. Neither build stalled for
-one second in that workload. Those measurements do not establish a
-change in delivery reliability.
+In the four-peer recovery test, the Pi received all four confirmations
+within 200 ms for **240/240 commands on each gate**. Each gate ran
+two blocks of 120 commands in an A/B/B/A comparison. The ESP32 and
+three ESP8266s recorded 960 actions per gate, each executed once,
+with no receiver queue drops.
