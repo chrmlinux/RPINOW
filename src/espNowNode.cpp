@@ -183,8 +183,8 @@ void espNowNode::handleRecv(const uint8_t *srcMac,
   }
   Serial.println();
 
-  // Learn the Pi's MAC from its broadcast hello.
-  if (strcmp(name, "pi") == 0) {
+  // Learn the Pi / UNO Q MAC from its broadcast hello.
+  if (strcmp(name, "pi") == 0 || strcmp(name, "unoQ") == 0) {
     if (!piPeerKnown || memcmp(piMac, srcMac, 6) != 0) {
       memcpy(pendingPiMac, srcMac, 6);
       piPeerPending = true;
