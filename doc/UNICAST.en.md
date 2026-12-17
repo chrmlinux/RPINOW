@@ -15,13 +15,16 @@ listen channel, a successful TX can leave the caller waiting for an
 event that never comes. An explicit `NO_ACK` on the listen channel can
 also leave the caller waiting until the two-second timeout.
 
-For recognized ESP-NOW unicasts, the callback records success or
-`NO_ACK` immediately. The sender decides whether to wait for off-channel
-cleanup after submission and after receiving TX status. It checks that
-the matching listen is still active. This matters if the listen expires
-during either step. Both notifications can arrive before the first wait,
-so the sender consumes them without resetting the completion counter.
-Both waits share one timeout budget. A missing status can still time out.
+For recognized ESP-NOW unicasts, the callback records the listening
+state when TX status arrives. A listen that ends before TX can require
+off-channel cleanup. If a matching listen ends after TX while the sender
+is waiting to run, the radio may never send that cleanup event. The
+sender uses the saved state and the submitted channel to decide.
+
+Both notifications can arrive before the first wait, so the sender
+consumes them without resetting the completion counter. Both waits
+share one timeout budget. Cleanup before TX could belong to a previous
+send. The driver ignores it and may time out if no later event arrives.
 
 `NO_ACK` remains a failure. A link ACK alone cannot establish that the
 receiver processed a message. The gate still submits one attempt.
@@ -69,6 +72,17 @@ receipt log.
    if it missed the broadcast, and execute each command only once.
    Count a group as complete if all four replies arrive within 200 ms
    of the broadcast. Check each receiver's action log independently.
+5. In a test build, pause the sending thread immediately after the first
+   wait returns. Keep the callback free to run. Compare 12 ms and 230 ms
+   pauses on a matching listen. Record the TX, listen expiry and cleanup
+   times. If TX preceded expiry, check that resuming the sender adds no
+   second wait. Use a different listen channel without a pause to check
+   real cleanup.
+
+## Initial Comparison
+
+The following measurements used the first version of the fix, which
+sampled the listen a second time in the sending thread.
 
 On a Zero WH running kernel `6.18.65+rpt-rpi-v6` and firmware
 `7.45.96.s1`, the median send to the offline peer fell from 2,052 ms
@@ -85,3 +99,21 @@ within 200 ms for **240/240 commands on each gate**. Each gate ran
 two blocks of 120 commands in an A/B/B/A comparison. The ESP32 and
 three ESP8266s recorded 960 actions per gate, each executed once,
 with no receiver queue drops.
+
+## Listen Expiry After TX
+
+On the same Zero WH, I alternated the original fix and this revision
+in four blocks, reversing their order on the second pass. Each block
+had 32 sends. On eight sends per block a diagnostic build deliberately
+paused the sender for 230 ms after the first wait. The radio reported
+success before the listen expired on all 32 delayed sends.
+
+| Deliberately paused sends | Original fix | State saved at TX |
+| --- | ---: | ---: |
+| Waited until timeout | 16/16 | 0/16 |
+| Median including the 230 ms pause | 2,273 ms | 234 ms |
+| Application replies | 16/16 | 16/16 |
+
+All 96 other sends in these blocks also received replies without a
+timeout. The pause forced the event order. These measurements do
+not estimate its frequency under ordinary load.

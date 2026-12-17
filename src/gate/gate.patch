@@ -1,5 +1,5 @@
 diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c
-index c2511a5a1..dc3794f9e 100644
+index c2511a5a1..f01ee32a5 100644
 --- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c
 +++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.c
 @@ -51,6 +51,8 @@
@@ -53,7 +53,7 @@ index c2511a5a1..dc3794f9e 100644
  
  	brcmf_dbg(INFO, "Enter: event %s, status=%d\n",
  		  e->event_code == BRCMF_E_ACTION_FRAME_OFF_CHAN_COMPLETE ?
-@@ -1508,21 +1538,35 @@ int brcmf_p2p_notify_action_tx_complete(struct brcmf_if *ifp,
+@@ -1508,21 +1538,39 @@ int brcmf_p2p_notify_action_tx_complete(struct brcmf_if *ifp,
  	if (!test_bit(BRCMF_P2P_STATUS_SENDING_ACT_FRAME, &p2p->status))
  		return 0;
  
@@ -62,6 +62,10 @@ index c2511a5a1..dc3794f9e 100644
 +	 */
 +	now_unicast = test_bit(BRCMF_P2P_STATUS_NOW_UNICAST, &p2p->status);
  	if (e->event_code == BRCMF_E_ACTION_FRAME_COMPLETE) {
++		/* The listen may expire before the sending thread runs. */
++		if (now_unicast &&
++		    test_bit(BRCMF_P2P_STATUS_DISCOVER_LISTEN, &p2p->status))
++			set_bit(BRCMF_P2P_STATUS_NOW_TX_LISTEN, &p2p->status);
  		if (e->status == BRCMF_E_STATUS_SUCCESS) {
  			set_bit(BRCMF_P2P_STATUS_ACTION_TX_COMPLETED,
  				&p2p->status);
@@ -94,7 +98,7 @@ index c2511a5a1..dc3794f9e 100644
  		complete(&p2p->send_af_done);
  	}
  	return 0;
-@@ -1547,6 +1591,7 @@ static s32 brcmf_p2p_tx_action_frame(struct brcmf_if *ifp,
+@@ -1547,6 +1595,7 @@ static s32 brcmf_p2p_tx_action_frame(struct brcmf_if *ifp,
  				     struct brcmf_fil_af_params_le *af_params)
  {
  	struct brcmf_pub *drvr = p2p->cfg->pub;
@@ -102,19 +106,20 @@ index c2511a5a1..dc3794f9e 100644
  	s32 err = 0;
  
  	brcmf_dbg(TRACE, "Enter\n");
-@@ -1576,7 +1621,18 @@ static s32 brcmf_p2p_tx_action_frame(struct brcmf_if *ifp,
+@@ -1576,7 +1625,19 @@ static s32 brcmf_p2p_tx_action_frame(struct brcmf_if *ifp,
  		  (p2p->wait_for_offchan_complete) ?
  		   "off-channel" : "on-channel");
  
 -	wait_for_completion_timeout(&p2p->send_af_done, P2P_AF_MAX_WAIT_TIME);
 +	left = wait_for_completion_timeout(&p2p->send_af_done, P2P_AF_MAX_WAIT_TIME);
-+	/* A matching listen can expire during submission or before TX.
++	/* Match the submitted channel against the listen active at TX.
 +	 * Off channel, consume the second completion within the original
 +	 * budget. Do not reinitialize: both events may already be queued.
 +	 */
 +	if (left && test_bit(BRCMF_P2P_STATUS_NOW_UNICAST, &p2p->status) &&
-+	    (p2p->wait_for_offchan_complete || !p2p->af_sent_channel ||
-+	     !test_bit(BRCMF_P2P_STATUS_DISCOVER_LISTEN, &p2p->status))) {
++	    (!test_bit(BRCMF_P2P_STATUS_NOW_TX_LISTEN, &p2p->status) ||
++	     !p2p->af_sent_channel || p2p->af_sent_channel !=
++	     ieee80211_frequency_to_channel(p2p->remain_on_channel.center_freq))) {
 +		if (test_bit(BRCMF_P2P_STATUS_ACTION_TX_NOACK, &p2p->status))
 +			brcmf_p2p_stop_wait_next_action_frame(p2p->cfg);
 +		wait_for_completion_timeout(&p2p->send_af_done, left);
@@ -122,7 +127,7 @@ index c2511a5a1..dc3794f9e 100644
  
  	if (test_bit(BRCMF_P2P_STATUS_ACTION_TX_COMPLETED, &p2p->status)) {
  		brcmf_dbg(TRACE, "TX action frame operation is success\n");
-@@ -1724,6 +1780,9 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
+@@ -1724,6 +1785,9 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
  	u8 category;
  	u8 action;
  	s32 tx_retry;
@@ -132,7 +137,7 @@ index c2511a5a1..dc3794f9e 100644
  	s32 extra_listen_time;
  	uint delta_ms;
  	unsigned long dwell_jiffies = 0;
-@@ -1786,6 +1845,18 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
+@@ -1786,6 +1850,18 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
  					   action_frame_len)) {
  		/* do not configure anything. it will be */
  		/* sent with a default configuration     */
@@ -151,7 +156,7 @@ index c2511a5a1..dc3794f9e 100644
  	} else {
  		bphy_err(drvr, "Unknown Frame: category 0x%x, action 0x%x\n",
  			 category, action);
-@@ -1816,6 +1887,12 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
+@@ -1816,6 +1892,12 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
  	}
  
  	p2p->af_sent_channel = 0;
@@ -164,7 +169,7 @@ index c2511a5a1..dc3794f9e 100644
  	set_bit(BRCMF_P2P_STATUS_SENDING_ACT_FRAME, &p2p->status);
  	/* validate channel and p2p ies */
  	if (config_af_params.search_channel &&
-@@ -1847,9 +1924,9 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
+@@ -1847,9 +1929,9 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
  
  	tx_retry = 0;
  	while (!p2p->block_gon_req_tx &&
@@ -176,36 +181,40 @@ index c2511a5a1..dc3794f9e 100644
  			msleep(P2P_AF_RETRY_DELAY_TIME);
  
  		ack = !brcmf_p2p_tx_action_frame(ifp, p2p, af_params);
-@@ -1865,6 +1942,8 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
+@@ -1865,6 +1947,10 @@ bool brcmf_p2p_send_action_frame(struct brcmf_if *ifp,
  
  exit:
  	clear_bit(BRCMF_P2P_STATUS_SENDING_ACT_FRAME, &p2p->status);
 +	if (now_status >= 0)
 +		clear_bit(now_status, &p2p->status);
++	if (now_status == BRCMF_P2P_STATUS_NOW_UNICAST)
++		clear_bit(BRCMF_P2P_STATUS_NOW_TX_LISTEN, &p2p->status);
  
  	/* WAR: sometimes dongle does not keep the dwell time of 'actframe'.
  	 * if we coundn't get the next action response frame and dongle does
 diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.h b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.h
-index d3137ebd7..842d90137 100644
+index d3137ebd7..424cb4281 100644
 --- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.h
 +++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/p2p.h
-@@ -53,6 +53,8 @@ struct p2p_bss {
+@@ -53,6 +53,9 @@ struct p2p_bss {
   * @BRCMF_P2P_STATUS_WAITING_NEXT_AF_LISTEN: extra listen time for af tx.
   * @BRCMF_P2P_STATUS_WAITING_NEXT_ACT_FRAME: waiting for action frame response.
   * @BRCMF_P2P_STATUS_FINDING_COMMON_CHANNEL: search channel for AF active.
 + * @BRCMF_P2P_STATUS_NOW_GROUP: ESP-NOW broadcast.
 + * @BRCMF_P2P_STATUS_NOW_UNICAST: ESP-NOW unicast with separate TX status.
++ * @BRCMF_P2P_STATUS_NOW_TX_LISTEN: Listen active at unicast TX completion.
   */
  enum brcmf_p2p_status {
  	BRCMF_P2P_STATUS_ENABLED,
-@@ -68,7 +70,9 @@ enum brcmf_p2p_status {
+@@ -68,7 +71,10 @@ enum brcmf_p2p_status {
  	BRCMF_P2P_STATUS_SENDING_ACT_FRAME,
  	BRCMF_P2P_STATUS_WAITING_NEXT_AF_LISTEN,
  	BRCMF_P2P_STATUS_WAITING_NEXT_ACT_FRAME,
 -	BRCMF_P2P_STATUS_FINDING_COMMON_CHANNEL
 +	BRCMF_P2P_STATUS_FINDING_COMMON_CHANNEL,
 +	BRCMF_P2P_STATUS_NOW_GROUP,
-+	BRCMF_P2P_STATUS_NOW_UNICAST
++	BRCMF_P2P_STATUS_NOW_UNICAST,
++	BRCMF_P2P_STATUS_NOW_TX_LISTEN
  };
  
  /**

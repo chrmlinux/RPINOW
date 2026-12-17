@@ -82,6 +82,7 @@ static const char *scenario;
 static int result;
 static bool expire_at_tx, missing_off, immediate_off, first_wait, delivered_off;
 static bool early, expire_during_submit, stale_event, expect_offchan;
+static bool expire_after_tx;
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr, "%s (line %d) failed: %s\n", scenario, __LINE__, #expr); \
@@ -100,9 +101,11 @@ static void tx_status(void)
     if (expire_at_tx)
         clear_bit(BRCMF_P2P_STATUS_DISCOVER_LISTEN, &cfg.p2p.status);
     event(BRCMF_E_ACTION_FRAME_COMPLETE, result);
+    if (expire_after_tx)
+        clear_bit(BRCMF_P2P_STATUS_DISCOVER_LISTEN, &cfg.p2p.status);
     CHECK(test_bit(BRCMF_P2P_STATUS_ACTION_TX_COMPLETED, &cfg.p2p.status) == ack);
     CHECK(test_bit(BRCMF_P2P_STATUS_ACTION_TX_NOACK, &cfg.p2p.status) == !ack);
-    if (stale_event || immediate_off) {
+    if ((stale_event && !missing_off) || immediate_off) {
         event(BRCMF_E_ACTION_FRAME_OFF_CHAN_COMPLETE, 0);
         delivered_off = immediate_off;
     }
@@ -200,6 +203,21 @@ int main(void)
     send_case("early success", BRCMF_E_STATUS_SUCCESS, AT_SUBMIT, TX, 0);
     send_case("early NO_ACK", BRCMF_E_STATUS_NO_ACK, AT_SUBMIT, TX, 0);
     send_case("ordinary success", BRCMF_E_STATUS_SUCCESS, AT_WAIT, TX, 0);
+    /* The radio was listening at TX completion. A later listen expiry
+     * cannot turn that send into off-channel work.
+     */
+    expire_after_tx = true;
+    send_case("expiry after TX", BRCMF_E_STATUS_SUCCESS, AT_WAIT, TX, 0);
+    set_bit(BRCMF_P2P_STATUS_DISCOVER_LISTEN, &p->status);
+    send_case("expiry after early TX", BRCMF_E_STATUS_SUCCESS, AT_SUBMIT, TX, 0);
+    set_bit(BRCMF_P2P_STATUS_DISCOVER_LISTEN, &p->status);
+    send_case("expiry after NO_ACK", BRCMF_E_STATUS_NO_ACK, AT_WAIT, TX, 0);
+    set_bit(BRCMF_P2P_STATUS_DISCOVER_LISTEN, &p->status);
+    frame.channel = 6;
+    send_case("expiry after off-channel TX", BRCMF_E_STATUS_SUCCESS, AT_WAIT, OFFCHAN, 0);
+    set_bit(BRCMF_P2P_STATUS_DISCOVER_LISTEN, &p->status);
+    frame.channel = 1;
+    expire_after_tx = false;
     send_case("other error", OTHER_ERROR, AT_WAIT, OFFCHAN, 0);
     send_case("submission rejected", SUBMIT_ERROR, AT_SUBMIT, NONE, 0);
     send_case("missing event", NO_EVENT, AT_WAIT, NONE, 0);
@@ -218,6 +236,12 @@ int main(void)
     immediate_off = false;
     missing_off = true;
     send_case("lost cleanup event", BRCMF_E_STATUS_SUCCESS, AT_WAIT, OFFCHAN, 0);
+    /* An untagged event before TX may belong to an earlier send.
+     * Keep the timeout if the current send never receives cleanup.
+     */
+    stale_event = true;
+    send_case("untagged cleanup before TX only", BRCMF_E_STATUS_SUCCESS, AT_WAIT, OFFCHAN, 0);
+    stale_event = false;
     missing_off = false;
     frame.channel = 0;
     send_case("unspecified channel", BRCMF_E_STATUS_NO_ACK, AT_WAIT, OFFCHAN, 0);
