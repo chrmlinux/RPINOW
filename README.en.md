@@ -152,3 +152,5 @@ Connect the Pi in Windows Bluetooth settings and a COM port appears. The number 
 | Raspberry Pi 5 | △ |
 
 We are very sorry to ask this of our users, but we would like you to become guinea pigs and verify RPINOW. Raspberry Pi 5 has not been verified on hardware.
+
+Pi 4 was verified by Rinachan using her NAS (Rapi4B) 💦
