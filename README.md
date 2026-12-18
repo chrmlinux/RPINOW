@@ -102,6 +102,45 @@ IP ネットワークもなしに、ESP32 のセンサ／アクチュエータ
 小さなテレメトリや指令のやり取りに向きます。
 大きなデータには向きません。ロマンはあります。
 
+## Install時のコンソール
+
+RPINOW実行時はWi-Fiが止まるため、SSHは切れます。コンソールは次のどちらかを用意してください。
+
+## 1. Serialコンバータを使う場合
+
+USBシリアル変換器をGPIOへ繋ぎます。3.3V品を使ってください。
+
+| Pi | 変換器 |
+|---|---|
+| 6番 GND | GND |
+| 8番 GPIO14 TXD | RX |
+| 10番 GPIO15 RXD | TX |
+
+電源ピンは繋ぎません。115200bpsで開きます。
+
+## 2. BTSerialを使う場合
+
+Pi内蔵Bluetoothをシリアル化します。
+
+```
+sudo rfkill unblock bluetooth
+sudo mkdir -p /etc/systemd/system/bluetooth.service.d
+printf '[Service]\nExecStart=\nExecStart=/usr/libexec/bluetooth/bluetoothd -C\n' | sudo tee /etc/systemd/system/bluetooth.service.d/compat.conf
+sudo systemctl daemon-reload
+sudo systemctl restart bluetooth
+sudo sdptool add SP
+sudo rfcomm watch hci0 1 /sbin/getty rfcomm0 115200 vt100
+```
+
+別SSHでペアリング用に開きます。
+
+```
+bluetoothctl
+default-agent
+```
+
+WindowsのBluetooth設定でPiを接続すると、COMポートが増えます。番号は環境で変わります。開いてEnterでloginが出ます。
+
 ## 動作機種
 
 ◎：動作確認済
@@ -113,7 +152,7 @@ IP ネットワークもなしに、ESP32 のセンサ／アクチュエータ
 | Raspberry Pi 3A+ | ◎ |
 | Raspberry Pi Zero 2 W | ◎ |
 | Intel Wi-Fi 9560 | ◎ |
-| Raspberry Pi 4 | △ |
+| Raspberry Pi 4 | ◎ |
 | Raspberry Pi 5 | △ |
 
-公開するにあたり、使われる皆様に大変申し訳ないのですが、 "人柱"となり RPINOW を検証頂きたいです。 Pi 4／5 は実機未確認です。
+公開するにあたり、使われる皆様に大変申し訳ないのですが、 "人柱"となり RPINOW を検証頂きたいです。 Pi 5 は実機未確認です。

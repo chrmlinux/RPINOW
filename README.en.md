@@ -98,6 +98,45 @@ sensor/actuator nodes with no access point and no IP network.
 For robotics work such as ROS, it suits small telemetry and
 commands. Not large data. It does have romance.
 
+## Console during install
+
+Running RPINOW stops Wi-Fi, so SSH drops. Prepare one of these consoles.
+
+### 1. Serial converter
+
+Connect a USB serial converter to the GPIO pins. Use a 3.3V part.
+
+| Pi | Converter |
+|---|---|
+| Pin 6 GND | GND |
+| Pin 8 GPIO14 TXD | RX |
+| Pin 10 GPIO15 RXD | TX |
+
+Do not connect the power pin. Open at 115200 bps.
+
+### 2. BTSerial
+
+Turn the Pi's onboard Bluetooth into a serial port.
+
+```
+sudo rfkill unblock bluetooth
+sudo mkdir -p /etc/systemd/system/bluetooth.service.d
+printf '[Service]\nExecStart=\nExecStart=/usr/libexec/bluetooth/bluetoothd -C\n' | sudo tee /etc/systemd/system/bluetooth.service.d/compat.conf
+sudo systemctl daemon-reload
+sudo systemctl restart bluetooth
+sudo sdptool add SP
+sudo rfcomm watch hci0 1 /sbin/getty rfcomm0 115200 vt100
+```
+
+In a separate SSH session, open pairing.
+
+```
+bluetoothctl
+default-agent
+```
+
+Connect the Pi in Windows Bluetooth settings and a COM port appears. The number varies. Open it and press Enter for the login prompt.
+
 ## Supported devices
 
 ◎: Verified on hardware
@@ -109,7 +148,7 @@ commands. Not large data. It does have romance.
 | Raspberry Pi 3A+ | ◎ |
 | Raspberry Pi Zero 2 W | ◎ |
 | Intel Wi-Fi 9560 | ◎ |
-| Raspberry Pi 4 | △ |
+| Raspberry Pi 4 | ◎ |
 | Raspberry Pi 5 | △ |
 
-We are very sorry to ask this of our users, but we would like you to become guinea pigs and verify RPINOW. Raspberry Pi 4/5 have not been verified on hardware.
+We are very sorry to ask this of our users, but we would like you to become guinea pigs and verify RPINOW. Raspberry Pi 5 has not been verified on hardware.
