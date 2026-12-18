@@ -15,10 +15,15 @@ sudo apt-get install -y git build-essential bc bison flex \
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-git clone --depth 1 --filter=blob:none --sparse \
-    -b "rpi-$KVER.y" https://github.com/raspberrypi/linux \
-    "$WORK/linux"
+# Pin to the exact kernel release: the branch tip moves ahead
+# of the shipped kernel and breaks the build.
+KTAG=$(echo "$KREL" | sed 's/\+rpt.*//')
+git clone --filter=blob:none --sparse --no-checkout \
+    https://github.com/raspberrypi/linux "$WORK/linux"
 cd "$WORK/linux"
+git fetch --depth 1 origin "tag" "v$KTAG" 2>/dev/null || \
+  git fetch --depth 1 origin "rpi-$KVER.y"
+git checkout -q FETCH_HEAD
 git sparse-checkout set net/wireless \
     drivers/net/wireless/broadcom/brcm80211
 git apply "$OLDPWD/gate.patch"
